@@ -273,6 +273,8 @@ impl App {
                     }
                 }
                 Effect::Exit => self.idle_exit(),
+                // Nothing keeps Missed Notifications yet.
+                Effect::Missed(_) => {}
                 Effect::ActionInvoked { id, key } => {
                     // Lets the app raise its window: Wayland allows that
                     // only with a token from the input that asked for it.

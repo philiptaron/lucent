@@ -4,7 +4,7 @@
 //! [`Core::handle`], and carry out the returned [`Effect`]s in order. This is
 //! Lucent's main test seam.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::config::{ClickAction, Config};
@@ -200,6 +200,8 @@ pub enum Event {
     HoverStart(u32),
     /// The pointer left this Notification's Popup.
     HoverEnd(u32),
+    /// The user asked to see the Missed Notifications again.
+    ShowMissed,
 }
 
 /// Something the adapters must do, in the order given.
@@ -225,6 +227,9 @@ pub enum Effect {
     Exit,
     /// Emit `ActionInvoked` for `id` with the Action's `key`.
     ActionInvoked { id: u32, key: String },
+    /// This many Notifications are Missed now; show that, or stop showing it
+    /// at zero.
+    Missed(usize),
 }
 
 /// The most bytes of app name, summary and body kept: far more than a
@@ -307,6 +312,16 @@ pub struct Core {
     /// The Popup under the pointer, whose timeout must not run, even one
     /// it gains while hovered.
     hovered: Option<u32>,
+    /// Whether a Popup that expires unseen is kept as Missed rather than
+    /// closed. The adapters turn this on where they can show Missed
+    /// Notifications.
+    keep_missed: bool,
+    /// Notifications whose Popups expired unseen, newest first. They stay
+    /// live: the sender isn't told they closed, so they can still be
+    /// clicked once shown again, and the sender can close them.
+    missed: Vec<Popup>,
+    /// Shown Popups the pointer has rested on, which count as seen.
+    seen: HashSet<u32>,
     clock: Clock,
 }
 
@@ -336,8 +351,18 @@ impl Core {
             actions: HashMap::new(),
             timeouts: HashMap::new(),
             hovered: None,
+            keep_missed: false,
+            missed: Vec::new(),
+            seen: HashSet::new(),
             clock: Clock(Box::new(Instant::now)),
         }
+    }
+
+    /// Keeps Popups that expire unseen as Missed Notifications instead of
+    /// closing them, if `keep`.
+    pub fn keeping_missed(mut self, keep: bool) -> Self {
+        self.keep_missed = keep;
+        self
     }
 
     /// Reads the time from `clock` instead of the system clock.
@@ -353,9 +378,17 @@ impl Core {
         self
     }
 
-    /// Whether the Stack, the Queue and the OSD are all empty.
+    /// Whether the Stack, the Queue and the OSD are all empty, and nothing
+    /// is Missed.
     fn is_idle(&self) -> bool {
-        self.stack.is_empty() && self.queue.is_empty() && self.osd.is_none()
+        self.stack.is_empty()
+            && self.queue.is_empty()
+            && self.osd.is_none()
+            && self.missed.is_empty()
+    }
+
+    fn is_missed(&self, id: u32) -> bool {
+        self.missed.iter().any(|p| p.id == id)
     }
 
     /// Whether `id` is on screen: in the Stack, or the OSD.
@@ -391,6 +424,7 @@ impl Core {
             Event::InvokeAction { id, key } => self.invoke_action(id, key),
             Event::HoverStart(id) => self.hover_start(id),
             Event::HoverEnd(id) => self.hover_end(id),
+            Event::ShowMissed => self.show_missed(),
         }
     }
 
@@ -428,6 +462,19 @@ impl Core {
         // Replacing a Notification shown the other way (a Popup with an
         // OSD, or the reverse) takes it out quietly: it lives on, under the
         // same id, in its new form.
+        let id = n.replaces_id;
+        // Replacing a Missed Notification shows it afresh, under its id.
+        let mut missed = None;
+        if id != 0 && self.is_missed(id) {
+            self.take_out(id);
+            missed = Some(Effect::Missed(self.missed.len()));
+        }
+        let mut effects = self.notify_shown(n, osd);
+        effects.extend(missed);
+        effects
+    }
+
+    fn notify_shown(&mut self, n: Notification, osd: bool) -> Vec<Effect> {
         let id = n.replaces_id;
         let mut promoted = Vec::new();
         if id != 0 && self.osd.as_ref().is_some_and(|p| p.id == id) != osd && self.is_live(id) {
@@ -546,9 +593,11 @@ impl Core {
         if self.osd.as_ref().is_some_and(|p| p.id == id) {
             self.osd = None;
         }
+        self.missed.retain(|p| p.id != id);
         self.actions.remove(&id);
         self.tags.remove(&id);
         self.timeouts.remove(&id);
+        self.seen.remove(&id);
         if self.hovered == Some(id) {
             self.hovered = None;
         }
@@ -571,6 +620,7 @@ impl Core {
             .iter()
             .chain(&self.queue)
             .chain(&self.osd)
+            .chain(&self.missed)
             .any(|p| p.id == id)
     }
 
@@ -635,7 +685,45 @@ impl Core {
         if !matches!(self.timeouts.get(&id), Some(Countdown::Running { .. })) {
             return vec![];
         }
+        let osd = self.osd.as_ref().is_some_and(|p| p.id == id);
+        if self.keep_missed && !osd && !self.seen.contains(&id) {
+            return self.miss(id);
+        }
         self.remove(id, CloseReason::Expired, vec![])
+    }
+
+    /// Moves the expired, unseen Popup `id` from the Stack to the Missed
+    /// Notifications, keeping its Actions and tag, and refills the Stack.
+    fn miss(&mut self, id: u32) -> Vec<Effect> {
+        let Some(at) = self.stack.iter().position(|p| p.id == id) else {
+            return vec![];
+        };
+        let popup = self.stack.remove(at);
+        self.timeouts.remove(&id);
+        self.missed.insert(0, popup);
+        let started = self.promote();
+        let mut effects = vec![self.stack_effect()];
+        effects.extend(started);
+        effects.push(Effect::Missed(self.missed.len()));
+        effects
+    }
+
+    /// Shows every Missed Notification again, newest nearest the anchor,
+    /// ahead of any already shown, to stay until clicked or closed.
+    fn show_missed(&mut self) -> Vec<Effect> {
+        if self.missed.is_empty() {
+            return vec![];
+        }
+        // Into the front of the Queue oldest first, so that refilling the
+        // Stack, which puts each at the anchor in turn, leaves the newest there.
+        for mut popup in std::mem::take(&mut self.missed) {
+            popup.timeout = None;
+            self.queue.push_front(popup);
+        }
+        let mut effects = self.promote();
+        effects.insert(0, self.stack_effect());
+        effects.push(Effect::Missed(0));
+        effects
     }
 
     fn close(&mut self, id: u32) -> Vec<Effect> {
@@ -643,6 +731,17 @@ impl Core {
             self.remove(id, CloseReason::Closed, vec![Effect::CancelTimer(id)])
         } else if self.queue.iter().any(|p| p.id == id) {
             self.remove(id, CloseReason::Closed, vec![])
+        } else if self.is_missed(id) {
+            self.take_out(id);
+            let mut effects = vec![
+                Effect::Missed(self.missed.len()),
+                Effect::Closed {
+                    id,
+                    reason: CloseReason::Closed,
+                },
+            ];
+            effects.extend(self.arm_idle());
+            effects
         } else {
             vec![]
         }
@@ -713,6 +812,7 @@ impl Core {
             return vec![];
         }
         self.hovered = Some(id);
+        self.seen.insert(id);
         let Some(&Countdown::Running { started, after }) = self.timeouts.get(&id) else {
             return vec![];
         };
@@ -739,9 +839,12 @@ impl Core {
         let mut stack = std::mem::take(&mut self.stack);
         stack.extend(self.osd.take());
         let queue = std::mem::take(&mut self.queue);
-        self.actions.clear();
-        self.tags.clear();
+        // Missed Notifications aren't shown, so they stay.
+        let missed: HashSet<u32> = self.missed.iter().map(|p| p.id).collect();
+        self.actions.retain(|id, _| missed.contains(id));
+        self.tags.retain(|id, _| missed.contains(id));
         self.timeouts.clear();
+        self.seen.clear();
         self.hovered = None;
         let mut effects: Vec<Effect> = stack.iter().map(|p| Effect::CancelTimer(p.id)).collect();
         effects.push(self.stack_effect());
