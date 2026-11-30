@@ -10,7 +10,7 @@ use pango::{EllipsizeMode, FontDescription, Layout, WrapMode};
 use crate::core::{OsdState, Popup};
 use crate::icon;
 use crate::image::Image;
-use crate::theme::Rgba;
+use crate::theme::{Rgba, Theme};
 
 /// Space between the app name, summary and body, which read as one unit.
 const LINE_GAP: f64 = 2.0;
@@ -577,6 +577,68 @@ fn progress_bar(
     cr.fill()?;
     cr.restore()?;
     Ok(bar_room(popup))
+}
+
+/// The most Missed Notifications the icon counts; more show as this and
+/// a plus.
+const MISSED_MAX: usize = 99;
+
+/// Paints the desktop icon of the Missed Notifications, `width` by `height`
+/// surface pixels: their `count` in bold, in the accent colour, on the
+/// Theme's background and border.
+pub fn paint_missed(
+    cr: &Context,
+    theme: &Theme,
+    count: usize,
+    width: u32,
+    height: u32,
+) -> Result<(), cairo::Error> {
+    let (w, h) = (f64::from(width), f64::from(height));
+    cr.set_operator(Operator::Source);
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
+    cr.paint()?;
+    cr.set_operator(Operator::Over);
+
+    // A border the icon can always be told by, however thin the Theme's.
+    let line = f64::from(theme.border_width.max(1));
+    let radius = f64::from(theme.radius)
+        .min((w.min(h) - line) / 2.0)
+        .max(0.0);
+    rounded_rect(cr, line / 2.0, line / 2.0, w - line, h - line, radius);
+    set_source(cr, theme.background);
+    cr.fill_preserve()?;
+    set_source(cr, theme.border);
+    cr.set_line_width(line);
+    cr.stroke()?;
+
+    let text = if count > MISSED_MAX {
+        format!("{MISSED_MAX}+")
+    } else {
+        count.to_string()
+    };
+    let layout = pangocairo::functions::create_layout(cr);
+    let mut font = FontDescription::from_string(&theme.font);
+    font.set_weight(pango::Weight::Bold);
+    layout.set_text(&text);
+    // Half the icon's height, or less where that would be too wide.
+    let room = w - 4.0 * line;
+    let mut size = h / 2.0;
+    loop {
+        font.set_absolute_size(size * f64::from(pango::SCALE));
+        layout.set_font_description(Some(&font));
+        if f64::from(layout.pixel_extents().1.width()) <= room || size <= 6.0 {
+            break;
+        }
+        size -= 1.0;
+    }
+    let (_, logical) = layout.pixel_extents();
+    cr.move_to(
+        (w - f64::from(logical.width())) / 2.0 - f64::from(logical.x()),
+        (h - f64::from(logical.height())) / 2.0 - f64::from(logical.y()),
+    );
+    set_source(cr, theme.accent);
+    pangocairo::functions::show_layout(cr, &layout);
+    Ok(())
 }
 
 fn set_source(cr: &Context, colour: Rgba) {

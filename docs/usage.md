@@ -44,4 +44,10 @@ Up to five Popups are shown at once (`max_visible`), newest nearest the anchor c
 
 A Notification that replaces another (a volume change, say) updates its Popup in place, even if it reuses an id whose Popup has gone, as `notify-send -r 9999` scripts do. So does one with the same synchronous Tag (`x-canonical-private-synchronous` or `x-dunst-stack-tag`), as dunst and mako scripts send. With a `value` hint as well, it shows as the [OSD](osd.md).
 
+## Missed Notifications
+
+On compositors that offer iconlets (Canoe's `xx-iconlet-v1`), a Popup whose timeout runs out before the pointer ever rested on it isn't closed: it becomes a Missed Notification. A desktop icon counts them, titled "N missed", for as long as there are any. Activating it (in Canoe, double-clicking it) shows them all again, newest nearest the anchor, to stay until clicked or dismissed; clicking one runs its Default action as usual, since the app was never told it closed. An app that closes a Missed Notification takes it off the count.
+
+Lucent stays running while anything is Missed, and exits as usual once the count is back to zero. Elsewhere, Popups that time out close as before. See [Compositors](compositors.md#canoe) for where Canoe puts the icon.
+
 [Back to the README](../README.md)

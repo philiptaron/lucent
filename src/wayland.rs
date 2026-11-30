@@ -20,6 +20,11 @@
 //! A translucent Popup asks the compositor to blur what is behind it,
 //! through `ext_background_effect_v1`, over its rounded shape. Compositors
 //! without it need a layer rule instead (see the README).
+//!
+//! Where the compositor offers Canoe's `xx_iconlet_v1`, the count of Missed
+//! Notifications is an iconlet: a toplevel that is never shown, whose
+//! desktop icon Lucent draws, there while any are Missed. Activating the
+//! icon asks for them back.
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -51,6 +56,10 @@ use smithay_client_toolkit::seat::pointer::cursor_shape::CursorShapeManager;
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::WaylandSurface;
+use smithay_client_toolkit::shell::xdg::XdgShell;
+use smithay_client_toolkit::shell::xdg::window::{
+    Window, WindowConfigure, WindowDecorations, WindowHandler,
+};
 use smithay_client_toolkit::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
     LayerSurfaceConfigure,
@@ -65,6 +74,12 @@ use wayland_client::{Connection, Proxy, QueueHandle};
 use crate::config::{self, Layout};
 use crate::core::{Button, Event, Popup};
 use crate::icon::Icons;
+use crate::iconlet::{
+    xx_icon_surface_v1::{self, XxIconSurfaceV1},
+    xx_iconic_toplevel_v1::{self, XxIconicToplevelV1},
+    xx_iconlet_manager_v1::XxIconletManagerV1,
+};
+use crate::theme::Theme;
 use crate::{debug, draw, error};
 
 /// The layer namespace compositor rules can target.
@@ -122,6 +137,40 @@ pub struct Wayland {
     reported_monitor: bool,
     /// In Stack order: the first is closest to the anchor.
     surfaces: Vec<Surface>,
+    /// What iconlets need, where the compositor offers them.
+    iconlets: Option<(XdgShell, XxIconletManagerV1)>,
+    /// The Theme `[theme]` sets, which the iconlet is drawn in.
+    theme: Theme,
+    /// The iconlet counting the Missed Notifications, while any are.
+    missed: Option<MissedIcon>,
+}
+
+/// The iconlet counting the Missed Notifications.
+struct MissedIcon {
+    count: usize,
+    window: Window,
+    iconic: XxIconicToplevelV1,
+    /// The surface the icon is drawn on, and its role.
+    surface: wl_surface::WlSurface,
+    role: XxIconSurfaceV1,
+    /// The icon's size, in surface pixels, once the compositor has said it.
+    size: Option<(u32, u32)>,
+    /// The whole-number scale the icon is drawn at.
+    scale: u32,
+}
+
+impl Drop for MissedIcon {
+    fn drop(&mut self) {
+        // The window itself goes with the `Window`, dropped next.
+        self.role.destroy();
+        self.surface.destroy();
+        self.iconic.destroy();
+    }
+}
+
+/// The iconlet's title, which the compositor shows under its icon.
+fn missed_title(count: usize) -> String {
+    format!("{count} missed")
 }
 
 struct Surface {
@@ -196,6 +245,7 @@ impl Wayland {
     pub fn connect(
         layout: Layout,
         osd: config::Osd,
+        theme: Theme,
         scale_hint: u32,
     ) -> Result<(Self, WaylandSource<Wayland>), Box<dyn Error>> {
         let conn = Connection::connect_to_env()?;
@@ -210,6 +260,10 @@ impl Wayland {
             .bind(&qh, 1..=1, Extension)
             .and_then(|manager| Ok((manager, globals.bind(&qh, 1..=1, Extension)?)))
             .ok();
+        let iconlets = globals
+            .bind(&qh, 1..=1, Extension)
+            .ok()
+            .and_then(|manager| Some((XdgShell::bind(&globals, &qh).ok()?, manager)));
         let mut wayland = Self {
             registry: RegistryState::new(&globals),
             outputs: OutputState::new(&globals, &qh),
@@ -234,6 +288,9 @@ impl Wayland {
             osd,
             reported_monitor: false,
             surfaces: Vec::new(),
+            iconlets,
+            theme,
+            missed: None,
         };
         // One more roundtrip so output names, and whether the compositor
         // can blur, are known before the first Popup.
@@ -245,6 +302,97 @@ impl Wayland {
             wayland.scale_hint = scale_hint;
         }
         Ok((wayland, WaylandSource::new(conn, queue)))
+    }
+
+    /// Whether Missed Notifications can be shown: as an iconlet, which the
+    /// compositor must offer.
+    pub fn can_show_missed(&self) -> bool {
+        self.iconlets.is_some()
+    }
+
+    /// Shows that `count` Notifications are Missed, or, at zero, stops.
+    pub fn show_missed(&mut self, count: usize) {
+        if count == 0 {
+            self.missed = None;
+            return;
+        }
+        if let Some(icon) = &mut self.missed {
+            if icon.count != count {
+                icon.count = count;
+                icon.window.set_title(missed_title(count));
+                self.draw_missed();
+            }
+            return;
+        }
+        let Some((xdg, manager)) = &self.iconlets else {
+            return;
+        };
+        let window = xdg.create_window(
+            self.compositor.create_surface(&self.qh),
+            WindowDecorations::None,
+            &self.qh,
+        );
+        window.set_app_id(NAMESPACE);
+        window.set_title(missed_title(count));
+        // Before the first commit, so it is never shown.
+        let iconic = manager.get_iconic_toplevel(window.xdg_toplevel(), &self.qh, Extension);
+        iconic.set_iconlet();
+        let surface = self.compositor.create_surface(&self.qh);
+        let role = iconic.get_icon_surface(&surface, &self.qh, Extension);
+        window.commit();
+        self.missed = Some(MissedIcon {
+            count,
+            window,
+            iconic,
+            surface,
+            role,
+            size: None,
+            scale: 1,
+        });
+    }
+
+    /// Draws the Missed Notifications' icon, once its size is known.
+    fn draw_missed(&mut self) {
+        if let Err(e) = self.try_draw_missed() {
+            error!("could not draw the missed notifications' icon: {e}");
+        }
+    }
+
+    fn try_draw_missed(&mut self) -> Result<(), Box<dyn Error>> {
+        let Some(icon) = &self.missed else {
+            return Ok(());
+        };
+        let Some((width, height)) = icon.size else {
+            return Ok(());
+        };
+        let (bw, bh) = (width * icon.scale, height * icon.scale);
+        let (w, h) = (i32::try_from(bw)?, i32::try_from(bh)?);
+        let stride = cairo::Format::ARgb32.stride_for_width(bw)?;
+        let (buffer, canvas) = self
+            .pool
+            .create_buffer(w, h, stride, wl_shm::Format::Argb8888)?;
+        // SAFETY: as in `draw`: `canvas` holds `stride * h` bytes and stays
+        // borrowed until the Cairo surface is finished.
+        unsafe {
+            let target = cairo::ImageSurface::create_for_data_unsafe(
+                canvas.as_mut_ptr(),
+                cairo::Format::ARgb32,
+                w,
+                h,
+                stride,
+            )?;
+            let cr = cairo::Context::new(&target)?;
+            cr.scale(f64::from(icon.scale), f64::from(icon.scale));
+            let painted = draw::paint_missed(&cr, &self.theme, icon.count, width, height);
+            drop(cr);
+            target.finish();
+            painted?;
+        }
+        icon.surface.set_buffer_scale(i32::try_from(icon.scale)?);
+        icon.surface.damage_buffer(0, 0, w, h);
+        buffer.attach_to(&icon.surface)?;
+        icon.surface.commit();
+        Ok(())
     }
 
     /// Makes the on-screen Popups match `stack`, nearest the anchor first,
@@ -705,6 +853,14 @@ impl CompositorHandler for Wayland {
         surface: &wl_surface::WlSurface,
         factor: i32,
     ) {
+        if let Some(icon) = self.missed.as_mut().filter(|icon| &icon.surface == surface) {
+            let factor = u32::try_from(factor).unwrap_or(1).max(1);
+            if icon.scale != factor {
+                icon.scale = factor;
+                self.draw_missed();
+            }
+            return;
+        }
         if self.fractional.is_none() {
             let factor = u32::try_from(factor).unwrap_or(1);
             self.rescale(surface, factor.saturating_mul(UNSCALED));
@@ -978,6 +1134,7 @@ impl Dispatch2<XdgActivationTokenV1, Wayland> for Extension {
 }
 
 no_events!(
+    XxIconletManagerV1,
     XdgActivationV1,
     WpFractionalScaleManagerV1,
     WpViewporter,
@@ -1003,6 +1160,75 @@ impl Dispatch2<ExtBackgroundEffectManagerV1, Wayland> for Extension {
         if !can_blur && let Some(blur) = state.blur.take() {
             debug!("the compositor cannot blur; leaving it to layer rules");
             blur.destroy();
+        }
+    }
+}
+
+impl WindowHandler for Wayland {
+    // Only the iconlet is a window, and it is never shown.
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {}
+
+    /// A toplevel needs a buffer to be mapped, iconlets too: one transparent
+    /// pixel.
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        window: &Window,
+        _: WindowConfigure,
+        _: u32,
+    ) {
+        let buffer = self
+            .pool
+            .create_buffer(1, 1, 4, wl_shm::Format::Argb8888)
+            .map(|(buffer, canvas)| {
+                canvas.fill(0);
+                buffer
+            });
+        match buffer {
+            Ok(buffer) => {
+                if let Err(e) = buffer.attach_to(window.wl_surface()) {
+                    error!("could not map the missed notifications' iconlet: {e}");
+                }
+                window.commit();
+            }
+            Err(e) => error!("could not map the missed notifications' iconlet: {e}"),
+        }
+    }
+}
+
+impl Dispatch2<XxIconicToplevelV1, Wayland> for Extension {
+    fn event(
+        &self,
+        state: &mut Wayland,
+        _: &XxIconicToplevelV1,
+        event: xx_iconic_toplevel_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<Wayland>,
+    ) {
+        // The Missed Notifications' Popups are layer surfaces, which take no
+        // focus, so the activation token isn't needed.
+        if let xx_iconic_toplevel_v1::Event::Activate { .. } = event {
+            debug!("missed notifications' icon activated");
+            state.events.push(Event::ShowMissed);
+        }
+    }
+}
+
+impl Dispatch2<XxIconSurfaceV1, Wayland> for Extension {
+    fn event(
+        &self,
+        state: &mut Wayland,
+        _: &XxIconSurfaceV1,
+        event: xx_icon_surface_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<Wayland>,
+    ) {
+        let xx_icon_surface_v1::Event::Configure { width, height } = event;
+        let size = |v: i32| u32::try_from(v).unwrap_or(0).max(1);
+        if let Some(icon) = &mut state.missed {
+            icon.size = Some((size(width), size(height)));
+            state.draw_missed();
         }
     }
 }

@@ -23,6 +23,9 @@ calloop = "0.14"
 calloop-wayland-source = "0.4"
 smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop"] }
 wayland-client = "0.31"
+wayland-scanner = "0.31"
+# The code wayland-scanner generates for bitfield enums uses it.
+bitflags = "2"
 dbus = "0.9"
 cairo-rs = { version = "0.22", features = ["png"] }
 pango = "0.22"

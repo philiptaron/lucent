@@ -105,7 +105,12 @@ pub fn run(config: Config) -> Result<Exit, Box<dyn Error>> {
         None
     } else {
         let scale = ids.load_scale().unwrap_or(wayland::UNSCALED);
-        let (wayland, source) = Wayland::connect(config.layout.clone(), config.osd.clone(), scale)?;
+        let (wayland, source) = Wayland::connect(
+            config.layout.clone(),
+            config.osd.clone(),
+            config.theme(),
+            scale,
+        )?;
         handle.insert_source(source, |(), queue, app: &mut App| {
             let Some(wayland) = app.wayland.as_mut() else {
                 return Ok(0);
@@ -124,8 +129,12 @@ pub fn run(config: Config) -> Result<Exit, Box<dyn Error>> {
     };
 
     let saved_id = ids.load();
+    // Popups that expire unseen are kept only where they can be shown again.
+    let keep_missed = wayland.as_ref().is_some_and(Wayland::can_show_missed);
     let mut app = App {
-        core: Core::with_config(config).resuming_after(saved_id),
+        core: Core::with_config(config)
+            .resuming_after(saved_id)
+            .keeping_missed(keep_missed),
         dbus,
         wayland,
         handle,
@@ -273,8 +282,11 @@ impl App {
                     }
                 }
                 Effect::Exit => self.idle_exit(),
-                // Nothing keeps Missed Notifications yet.
-                Effect::Missed(_) => {}
+                Effect::Missed(count) => {
+                    if let Some(wayland) = self.wayland.as_mut() {
+                        wayland.show_missed(count);
+                    }
+                }
                 Effect::ActionInvoked { id, key } => {
                     // Lets the app raise its window: Wayland allows that
                     // only with a token from the input that asked for it.

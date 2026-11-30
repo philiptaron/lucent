@@ -4,6 +4,10 @@ What changed in each release of Lucent. Each version links to its GitHub release
 
 ## Unreleased
 
+### Added
+
+- Missed Notifications: on compositors with iconlets (Canoe), a Popup that times out before the pointer ever rests on it is kept, and a desktop icon counts them; activating it shows them again. See [Usage](docs/usage.md#missed-notifications).
+
 ## [2.2.0] - 2026-12-07
 
 More laptop keys for the OSD: keyboard backlight, Wi-Fi, Bluetooth, airplane mode, a display-off toggle, and an on/off OSD your own scripts can drive (Caps Lock, Num Lock and the like). Nothing to change in your config.

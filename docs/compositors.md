@@ -74,4 +74,15 @@ layer-rule {
 
 `geometry-corner-radius` rounds the blur to match the Popup; change it if you change `radius`. niri has no layer-surface animation: none of its `animations` (`window-open`, `window-close` and the rest) applies to layer surfaces, and `layer-rule` has no animation property.
 
+## Canoe
+
+Canoe offers iconlets, so Lucent counts [Missed Notifications](usage.md#missed-notifications) there with a desktop icon, the iconlet of a window whose app id is `lucent`. Canoe puts desktop icons in the bottom-left corner, under windows. A rule can put this one by the Popups and keep it in sight:
+
+```toml
+[[rules]]
+match_app_id = "lucent"
+icon_anchor = "top-right"
+icon_above_windows = true
+```
+
 [Back to the README](../README.md)

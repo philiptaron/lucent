@@ -160,3 +160,46 @@ fn a_popup_measures_the_same_at_every_scale() {
         );
     }
 }
+
+/// The ARGB pixel at (x, y) of `surface`.
+fn pixel(surface: &mut ImageSurface, x: usize, y: usize) -> u32 {
+    let stride = surface.stride() as usize;
+    let data = surface.data().unwrap();
+    let at = y * stride + x * 4;
+    u32::from_ne_bytes(data[at..at + 4].try_into().unwrap())
+}
+
+#[test]
+fn the_missed_icon_is_a_framed_card_with_its_count_in_the_accent_colour() {
+    let theme = Theme::default();
+    let (r, g, b, _) = theme.accent.to_f64();
+    let accent = |p: u32| {
+        let channel = |shift: u32| f64::from((p >> shift) & 0xff) / 255.0;
+        (channel(16) - r).abs() < 0.1
+            && (channel(8) - g).abs() < 0.1
+            && (channel(0) - b).abs() < 0.1
+    };
+    for count in [1, 7, 42, 1000] {
+        let mut icon = ImageSurface::create(Format::ARgb32, 48, 48).unwrap();
+        let cr = Context::new(&icon).unwrap();
+        draw::paint_missed(&cr, &theme, count, 48, 48).unwrap();
+        drop(cr);
+        icon.flush();
+        // Filled to the edges, where the border is.
+        assert_ne!(pixel(&mut icon, 0, 24) >> 24, 0, "{count}: no border");
+        assert_ne!(pixel(&mut icon, 6, 6) >> 24, 0, "{count}: no background");
+        // The count is drawn, in the accent colour, and stays inside the
+        // border, so the columns next to it are free of it.
+        let columns = |xs: std::ops::Range<usize>, icon: &mut ImageSurface| {
+            xs.flat_map(|x| (0..48).map(move |y| (x, y)))
+                .filter(|&(x, y)| accent(pixel(icon, x, y)))
+                .count()
+        };
+        assert!(columns(8..40, &mut icon) > 10, "{count}: no count");
+        assert_eq!(
+            columns(0..3, &mut icon) + columns(45..48, &mut icon),
+            0,
+            "{count}: too wide"
+        );
+    }
+}
