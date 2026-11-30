@@ -4,6 +4,8 @@ How to change Lucent's look and behaviour. The file is `~/.config/lucent/config.
 
 Lucent needs no config file. Create one and set only what you want; every key you leave out keeps its default. Lucent reads the file each time it starts, so changes apply from the next Notification.
 
+`lucent --config PATH` reads the config at `PATH` instead, for a service file or a declarative setup that keeps it elsewhere.
+
 ```sh
 lucent --default-config   # every option, commented, with its default
 ```

@@ -7,6 +7,7 @@ What changed in each release of Lucent. Each version links to its GitHub release
 ### Added
 
 - Missed Notifications: on compositors with iconlets (Canoe), a Popup that times out before the pointer ever rests on it is kept, and a desktop icon counts them; activating it shows them again. See [Usage](docs/usage.md#missed-notifications).
+- `lucent --config PATH` reads its config from `PATH` rather than `~/.config/lucent/config.toml`. See [Configuration](docs/configuration.md).
 
 ## [2.2.0] - 2026-12-07
 

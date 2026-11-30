@@ -9,7 +9,7 @@
 //! a whole section left out keeps its built-in default. A new section (e.g.
 //! `[theme]`, or `[[rule]]` as a `Vec`) is one more field on [`Config`].
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer};
@@ -396,9 +396,19 @@ pub fn load() -> Config {
     let Some(path) = path() else {
         return Config::default();
     };
-    let text = match std::fs::read_to_string(&path) {
+    load_from(&path, false)
+}
+
+/// Reads the config at `path`, given by `--config`, logging every problem.
+/// Missing, unreadable or broken, it falls back to the defaults.
+pub fn load_given(path: &Path) -> Config {
+    load_from(path, true)
+}
+
+fn load_from(path: &Path, given: bool) -> Config {
+    let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !given => {
             debug!("no config at {}; using the defaults", path.display());
             return Config::default();
         }

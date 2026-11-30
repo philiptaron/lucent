@@ -141,7 +141,12 @@ impl Bus {
 
     /// Starts Lucent and waits until it owns the bus name.
     fn spawn_lucent(&self) -> Lucent {
-        let child = self.lucent_command().spawn().unwrap();
+        self.spawn_lucent_with(&[])
+    }
+
+    /// As [`Bus::spawn_lucent`], with `args` on Lucent's command line.
+    fn spawn_lucent_with(&self, args: &[&std::ffi::OsStr]) -> Lucent {
+        let child = self.lucent_command().args(args).spawn().unwrap();
         let lucent = Lucent(child);
         let client = self.client();
         let start = Instant::now();
@@ -415,6 +420,30 @@ fn the_config_file_sets_the_timeout() {
     assert!(
         (Duration::from_millis(250)..Duration::from_millis(1200)).contains(&at),
         "expired after {at:?}, configured 300 ms"
+    );
+}
+
+#[test]
+fn a_config_file_given_with_dash_dash_config_replaces_the_users() {
+    let bus = Bus::new();
+    bus.write_config("[general]\ntimeout = 60000\n");
+    let given = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(given.path(), "[general]\ntimeout = 300\n").unwrap();
+    let _lucent = bus.spawn_lucent_with(&["--config".as_ref(), given.path().as_os_str()]);
+    let client = bus.client();
+    client
+        .add_match_no_cb(&MatchRule::new_signal(NAME, "NotificationClosed").match_str())
+        .unwrap();
+
+    let id = notify(&client, "Hello", "World");
+    let closed = closed_signals_until(&client, Instant::now(), Duration::from_millis(1500));
+
+    assert_eq!(closed.len(), 1, "{closed:?}");
+    let ((closed_id, reason), at) = closed[0];
+    assert_eq!((closed_id, reason), (id, 1));
+    assert!(
+        (Duration::from_millis(250)..Duration::from_millis(1200)).contains(&at),
+        "expired after {at:?}, given 300 ms"
     );
 }
 
