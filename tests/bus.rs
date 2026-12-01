@@ -245,6 +245,7 @@ fn reports_server_information_and_capabilities_and_accepts_notify() {
             "icon-static",
             "x-canonical-private-synchronous",
             "x-dunst-stack-tag",
+            "sound",
         ]
     );
 

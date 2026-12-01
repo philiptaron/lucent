@@ -78,6 +78,16 @@ theme = { critical = "#FF9E64", border_width = 2 }
 
 The `[osd]` section places, times or turns off the volume and brightness OSD. See [OSD](osd.md#configure-it).
 
+## Sounds
+
+The `[sound]` section turns off the sounds Notifications ask for, or picks the sound theme their names are found in. See [Usage](usage.md#sounds).
+
+```toml
+[sound]
+enabled = true
+theme = "freedesktop"
+```
+
 ## Staying resident
 
 Idle exit trades a cold start on the first Notification after a quiet spell for zero idle cost. To keep Lucent running instead:

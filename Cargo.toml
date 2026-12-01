@@ -35,6 +35,10 @@ linicon = { version = "2.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 serde_ignored = "0.1"
+# `Buffer::requested`, so a sound is written no faster than it plays.
+pipewire = { version = "0.10.1", features = ["v0_3_49"] }
+lewton = "0.10.2"
+hound = "3.5.1"
 
 [profile.release]
 # Size over speed: the binary's text is private memory no other process

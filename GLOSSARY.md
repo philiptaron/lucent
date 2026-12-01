@@ -52,6 +52,10 @@ _Avoid_: Primary action, click action
 A Theme override that applies only to Notifications matching certain criteria (app name, Urgency).
 _Avoid_: Filter, profile
 
+**Sound**:
+What a Notification asks Lucent to play as it arrives: a name from the XDG sound theme (`sound-name`) or a file (`sound-file`).
+_Avoid_: Chime, alert sound
+
 **Idle exit**:
 Lucent ending its own process once the Stack and Queue are empty, to be restarted on demand by the next Notification.
 _Avoid_: Shutdown, sleep

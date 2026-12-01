@@ -20,6 +20,7 @@ use dbus::message::MessageType;
 
 use crate::core::{Action, CloseReason, Effect, Event, Notification, OsdState, Timeout, Urgency};
 use crate::image::{Image, Pixels, RawPixels};
+use crate::sound::Sound;
 use crate::{debug, error};
 
 pub const NAME: &str = "org.freedesktop.Notifications";
@@ -31,7 +32,8 @@ const PATH: &str = "/org/freedesktop/Notifications";
 #[cfg(feature = "test-hooks")]
 const TEST_INTERFACE: &str = "dev.cptdawn.Lucent.Test";
 
-/// Capabilities are added only in the change that implements them. Not
+/// Capabilities are added only in the change that implements them; `sound`
+/// is added when sounds are on (see [`DbusAdapter::advertise_sounds`]). Not
 /// `body-hyperlinks`: links are styled but cannot be clicked, and a sender
 /// told they can hides the address behind the link text. The last two say
 /// the synchronous tags in [`TAG_HINTS`] are honoured.
@@ -65,6 +67,8 @@ pub struct DbusAdapter {
     /// Whether this process holds [`NAME`]. Once it has let go, a Notify
     /// still routed here is handed to the new owner instead of shown here.
     owns_name: bool,
+    /// Whether `GetCapabilities` says `sound`.
+    sounds: bool,
     #[cfg(feature = "test-hooks")]
     test_hooks: bool,
 }
@@ -78,9 +82,16 @@ impl DbusAdapter {
         Ok(Self {
             conn: Connection::from(channel),
             owns_name: false,
+            sounds: false,
             #[cfg(feature = "test-hooks")]
             test_hooks: false,
         })
+    }
+
+    /// Says in `GetCapabilities` that Lucent plays the sounds Notifications
+    /// ask for, so senders leave it to Lucent.
+    pub fn advertise_sounds(&mut self) {
+        self.sounds = true;
     }
 
     /// Serves [`TEST_INTERFACE`]: `Click(u id, s button)` with `left`,
@@ -190,7 +201,13 @@ impl DbusAdapter {
             _ => return unknown_method(msg),
         }
         match member.as_deref() {
-            Some("GetCapabilities") => msg.method_return().append1(CAPABILITIES.to_vec()),
+            Some("GetCapabilities") => {
+                let mut capabilities = CAPABILITIES.to_vec();
+                if self.sounds {
+                    capabilities.push("sound");
+                }
+                msg.method_return().append1(capabilities)
+            }
             Some("GetServerInformation") => msg
                 .method_return()
                 .append2("Lucent", "CPT-Dawn")
@@ -326,6 +343,7 @@ fn parse_notify(msg: &Message) -> Result<Notification, Box<dyn Error>> {
         value: hints.get("value").and_then(|v| integer(&*v.0)),
         tag: tag(&hints),
         osd_state: osd_state(&hints),
+        sound: sound(&hints),
     })
 }
 
@@ -425,6 +443,20 @@ fn osd_state(hints: &PropMap) -> Option<OsdState> {
     } else {
         None
     }
+}
+
+/// The sound the `sound-file`, `sound-name` and `suppress-sound` hints ask
+/// for. `suppress-sound` is a boolean by the spec; an integer is read as C
+/// would.
+fn sound(hints: &PropMap) -> Option<Sound> {
+    let text = |key: &str| hints.get(key)?.0.as_str();
+    let suppress = hints.get("suppress-sound").is_some_and(|v| {
+        cast::<bool>(&*v.0)
+            .copied()
+            .or_else(|| integer(&*v.0).map(|i| i != 0))
+            .unwrap_or(false)
+    });
+    Sound::from_hints(text("sound-file"), text("sound-name"), suppress)
 }
 
 /// The `urgency` hint, a byte by the spec; some senders use other integer

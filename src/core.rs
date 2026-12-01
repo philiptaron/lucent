@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use crate::config::{ClickAction, Config};
 use crate::image::Image;
 use crate::markup;
+use crate::sound::Sound;
 use crate::theme::Theme;
 
 /// A Notification as an application asked for it, already stripped of any
@@ -40,6 +41,8 @@ pub struct Notification {
     /// The `x-lucent-osd-state` hint: with a tag, asks for the state OSD,
     /// which shows on or off in place of a level.
     pub osd_state: Option<OsdState>,
+    /// The sound to play as it arrives, from its sound hints.
+    pub sound: Option<Sound>,
 }
 
 /// What a state OSD shows: a switch such as Caps Lock, on or off.
@@ -202,6 +205,8 @@ pub enum Event {
     HoverEnd(u32),
     /// The user asked to see the Missed Notifications again.
     ShowMissed,
+    /// The last Sound playing has finished. Idle exit waits for it.
+    SoundsEnded,
 }
 
 /// Something the adapters must do, in the order given.
@@ -230,6 +235,8 @@ pub enum Effect {
     /// This many Notifications are Missed now; show that, or stop showing it
     /// at zero.
     Missed(usize),
+    /// Play this Sound, from the sound theme `theme` if it is a name.
+    PlaySound { sound: Sound, theme: String },
 }
 
 /// The most bytes of app name, summary and body kept: far more than a
@@ -410,10 +417,15 @@ impl Core {
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Notify(n) => {
+                let sound = n.sound.clone().filter(|_| self.config.sound.enabled);
                 let mut effects = self.notify(n);
                 if std::mem::take(&mut self.idle_armed) {
                     effects.push(Effect::CancelIdleTimer);
                 }
+                effects.extend(sound.map(|sound| Effect::PlaySound {
+                    sound,
+                    theme: self.config.sound.theme.clone(),
+                }));
                 effects
             }
             Event::TimerFired(id) => self.expire(id),
@@ -425,6 +437,8 @@ impl Core {
             Event::HoverStart(id) => self.hover_start(id),
             Event::HoverEnd(id) => self.hover_end(id),
             Event::ShowMissed => self.show_missed(),
+            // An exit put off for a Sound waits a full grace period again.
+            Event::SoundsEnded => self.arm_idle().into_iter().collect(),
         }
     }
 

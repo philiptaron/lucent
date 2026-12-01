@@ -29,6 +29,8 @@ pub struct Config {
     pub layout: Layout,
     /// `[osd]`: where and how long OSDs show.
     pub osd: Osd,
+    /// `[sound]`: whether the sounds Notifications ask for play.
+    pub sound: Sounds,
     /// `[theme]`: a Preset (Midnight Bloom if unset) and any Theme field
     /// set on top of it.
     pub theme: ThemeOverride,
@@ -197,6 +199,28 @@ impl Default for Osd {
             },
             width: 300,
             allow_zero_brightness: false,
+        }
+    }
+}
+
+/// `[sound]`: the sounds Notifications ask for with their `sound-name` and
+/// `sound-file` hints, played as they arrive.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Sounds {
+    /// Whether they play. Off, Lucent doesn't advertise the `sound`
+    /// capability, so senders that can play their own sound do.
+    pub enabled: bool,
+    /// The XDG sound theme `sound-name` is looked up in. Sounds it lacks
+    /// come from `freedesktop`, the theme every other falls back to.
+    pub theme: String,
+}
+
+impl Default for Sounds {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            theme: "freedesktop".into(),
         }
     }
 }

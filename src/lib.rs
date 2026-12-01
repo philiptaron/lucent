@@ -12,6 +12,8 @@ pub mod image;
 pub mod log;
 pub mod markup;
 pub mod osd;
+pub mod player;
+pub mod sound;
 pub mod theme;
 pub mod wayland;
 pub mod xdg;

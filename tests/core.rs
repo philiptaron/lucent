@@ -5,6 +5,7 @@ use std::time::Duration;
 use lucent::config::Config;
 use lucent::core::{Button, CloseReason, Core, Effect, Event, Notification, Popup};
 use lucent::image::Image;
+use lucent::sound::Sound;
 use lucent::theme::Theme;
 
 /// A core whose Stack holds at most `max_visible` Popups, set as a user would.
@@ -450,4 +451,74 @@ fn with_idle_exit_off_no_exit_is_ever_decided() {
         )),
         "{effects:?}"
     );
+}
+
+fn with_sound(name: &str) -> Notification {
+    Notification {
+        sound: Some(Sound::Name(name.into())),
+        ..hello()
+    }
+}
+
+#[test]
+fn a_notification_with_a_sound_plays_it_from_the_configured_theme() {
+    let mut core = idle_core("sound.theme = \"oxygen\"");
+
+    let effects = core.handle(Event::Notify(with_sound("message-new-instant")));
+
+    assert_eq!(
+        effects.last(),
+        Some(&Effect::PlaySound {
+            sound: Sound::Name("message-new-instant".into()),
+            theme: "oxygen".into(),
+        }),
+        "{effects:?}"
+    );
+    let effects = core.handle(Event::Notify(hello()));
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::PlaySound { .. })),
+        "{effects:?}"
+    );
+}
+
+#[test]
+fn with_sounds_off_nothing_plays() {
+    let mut core = idle_core("sound.enabled = false");
+
+    let effects = core.handle(Event::Notify(with_sound("bell")));
+
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::PlaySound { .. })),
+        "{effects:?}"
+    );
+}
+
+#[test]
+fn an_exit_put_off_for_a_sound_waits_a_grace_period_once_it_ends() {
+    let mut core = idle_core("general.idle_grace = 300");
+    let id = notify(&mut core, with_sound("bell"));
+    core.handle(Event::TimerFired(id));
+    // The adapters hold off this exit while the Sound plays...
+    assert_eq!(core.handle(Event::IdleTimerFired), [Effect::Exit]);
+
+    // ...and say when it has ended.
+    assert_eq!(
+        core.handle(Event::SoundsEnded),
+        [Effect::StartIdleTimer {
+            after: Duration::from_millis(300)
+        }]
+    );
+    assert_eq!(core.handle(Event::IdleTimerFired), [Effect::Exit]);
+}
+
+#[test]
+fn a_sound_ending_while_popups_show_starts_no_grace_period() {
+    let mut core = idle_core("");
+    notify(&mut core, with_sound("bell"));
+
+    assert_eq!(core.handle(Event::SoundsEnded), []);
 }

@@ -111,6 +111,20 @@ bottom = 64
 left = 64
 
 
+[sound]
+
+# Play the sound a Notification asks for as it arrives: a sound from the
+# sound theme (the `sound-name` hint, such as "message-new-instant") or a
+# file (`sound-file`), Ogg Vorbis or WAV. Lucent plays it through PipeWire.
+# Set to false for silence; apps that can play their own sounds then do.
+enabled = true
+
+# The sound theme names are looked up in, under `sounds/` in your data
+# directories. Sounds it lacks come from "freedesktop", the theme every other
+# falls back to.
+theme = "freedesktop"
+
+
 [theme]
 
 # The built-in Theme to start from. One of:

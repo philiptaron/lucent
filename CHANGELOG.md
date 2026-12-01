@@ -8,6 +8,7 @@ What changed in each release of Lucent. Each version links to its GitHub release
 
 - Missed Notifications: on compositors with iconlets (Canoe), a Popup that times out before the pointer ever rests on it is kept, and a desktop icon counts them; activating it shows them again. See [Usage](docs/usage.md#missed-notifications).
 - `lucent --config PATH` reads its config from `PATH` rather than `~/.config/lucent/config.toml`. See [Configuration](docs/configuration.md).
+- Sounds: a Notification's `sound-name` (from the XDG sound theme) or `sound-file` plays through PipeWire as it arrives, unless it sends `suppress-sound`; `[sound]` turns them off or picks the theme. Lucent connects to PipeWire only while one plays. See [Usage](docs/usage.md#sounds).
 
 ## [2.2.0] - 2026-12-07
 

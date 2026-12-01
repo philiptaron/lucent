@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use lucent::config::{Anchor, ClickAction, Config, General, Layout, Margin, Osd, Problem};
+use lucent::config::{Anchor, ClickAction, Config, General, Layout, Margin, Osd, Problem, Sounds};
 use lucent::theme::ThemeOverride;
 
 fn defaults() -> Config {
@@ -43,6 +43,10 @@ fn defaults() -> Config {
             },
             width: 300,
             allow_zero_brightness: false,
+        },
+        sound: Sounds {
+            enabled: true,
+            theme: "freedesktop".into(),
         },
         theme: ThemeOverride::default(),
         rules: Vec::new(),
@@ -113,6 +117,10 @@ fn a_full_config_sets_every_field() {
         right = 6
         bottom = 7
         left = 8
+
+        [sound]
+        enabled = false
+        theme = "oxygen"
         "#,
     );
 
@@ -154,6 +162,10 @@ fn a_full_config_sets_every_field() {
                 },
                 width: 250,
                 allow_zero_brightness: true,
+            },
+            sound: Sounds {
+                enabled: false,
+                theme: "oxygen".into(),
             },
             theme: ThemeOverride::default(),
             rules: Vec::new(),

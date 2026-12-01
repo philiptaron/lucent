@@ -50,4 +50,14 @@ On compositors that offer iconlets (Canoe's `xx-iconlet-v1`), a Popup whose time
 
 Lucent stays running while anything is Missed, and exits as usual once the count is back to zero. Elsewhere, Popups that time out close as before. See [Compositors](compositors.md#canoe) for where Canoe puts the icon.
 
+## Sounds
+
+A Notification can ask for a sound as it arrives: a name from your sound theme with the `sound-name` hint (`message-new-instant`, `screen-capture`, `window-attention`), or a file with `sound-file`. Lucent plays it through PipeWire, Ogg Vorbis or WAV, and says so in its capabilities, so apps leave the sound to it. An app that plays its own sends `suppress-sound`, and Lucent stays quiet.
+
+```sh
+notify-send -h string:sound-name:message-new-instant "New message" "Lucent plays the theme's sound"
+```
+
+Names are looked up in the sound theme set by `[sound] theme`, then in `freedesktop`, the theme every other falls back to; a name the theme lacks is cut at its last dash and tried again, so `dialog-warning-auth` plays `dialog-warning`. Lucent connects to PipeWire only while a sound plays, and an Idle exit waits for the sound to finish. Turn sounds off in [Configuration](configuration.md#sounds).
+
 [Back to the README](../README.md)
