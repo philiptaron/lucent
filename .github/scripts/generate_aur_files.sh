@@ -51,10 +51,10 @@ pkgdesc="${pkgdesc}"
 arch=('x86_64' 'aarch64')
 url="${server_url}/${repo}"
 license=('MIT')
-depends=('cairo' 'pango' 'glib2' 'dbus' 'libgcc' 'glibc')
+depends=('cairo' 'pango' 'glib2' 'dbus' 'libpipewire' 'libgcc' 'glibc')
 optdepends=('wireplumber: lucent osd volume and mic'
             'brightnessctl: lucent osd brightness')
-makedepends=('cargo')
+makedepends=('cargo' 'clang')
 provides=("lucent")
 source=("${tarball_url}")
 sha256sums=('${sha256}')

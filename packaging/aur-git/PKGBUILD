@@ -7,10 +7,10 @@ pkgdesc="Wayland notification daemon and volume/brightness OSD that exits when i
 arch=('x86_64' 'aarch64')
 url="https://github.com/CPT-Dawn/Lucent"
 license=('MIT')
-depends=('cairo' 'pango' 'glib2' 'dbus' 'libgcc' 'glibc')
+depends=('cairo' 'pango' 'glib2' 'dbus' 'libpipewire' 'libgcc' 'glibc')
 optdepends=('wireplumber: lucent osd volume and mic'
             'brightnessctl: lucent osd brightness')
-makedepends=('cargo' 'git')
+makedepends=('cargo' 'clang' 'git')
 provides=("lucent")
 conflicts=('lucent' 'lucent-bin')
 source=("lucent::git+https://github.com/CPT-Dawn/Lucent.git")
