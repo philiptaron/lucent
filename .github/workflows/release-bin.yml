@@ -71,7 +71,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libcairo2-dev libpango1.0-dev libdbus-1-dev
+            pkg-config libcairo2-dev libpango1.0-dev libdbus-1-dev \
+            libpipewire-0.3-dev libclang-dev
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -91,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           allowed='libpangocairo-1.0.so.0 libpango-1.0.so.0 libcairo.so.2
-            libgobject-2.0.so.0 libglib-2.0.so.0 libdbus-1.so.3
+            libgobject-2.0.so.0 libglib-2.0.so.0 libdbus-1.so.3 libpipewire-0.3.so.0
             libgcc_s.so.1 libm.so.6 libc.so.6 ld-linux-x86-64.so.2
             ld-linux-aarch64.so.1'
           readelf -d target/release/lucent | awk -F'[][]' '/NEEDED/{print $2}' \
